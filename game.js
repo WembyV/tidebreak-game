@@ -117,21 +117,51 @@ function tower(x,z,scale){
 tower(11,-17,.85);const beacon=tower(72,-5,1.3);
 const hero=actor("Diver"), groundShadow=shape(round,0x53666a,0,.012,0,.43,.016,.26);
 const bones=Object.fromEntries(Object.keys(DIVER_RIG).map(id=>[id,hero.getObjectByName(id)]));
-let gait=0;
-function poseDiver(dt,moving,airborne,recoil=0){
+const muzzle=hero.getObjectByName("Emitter aperture");
+muzzle.geometry.computeBoundingBox();
+const socket=new THREE.Group();
+muzzle.geometry.boundingBox.getCenter(socket.position);
+socket.position.x=muzzle.geometry.boundingBox.max.x;
+muzzle.add(socket);
+const burst=new THREE.Mesh(new THREE.OctahedronGeometry(1),new THREE.MeshBasicMaterial({color:0xc7fff2}));
+socket.add(burst);
+const origin=new THREE.Vector3();
+const mix=THREE.MathUtils.lerp;
+let gait=0, landingAge=1, shotAge=1, aim=0;
+
+function poseDiver(dt,moving,airborne,trigger=false){
   gait+=dt*(moving?11:2.3);
   const stride=Math.sin(gait);
-  bones.Pelvis.position.y=.78+(moving?.025*Math.cos(2*gait):.006*stride);
-  bones.Thorax.rotation.z=moving?-.12:-.025+.014*stride;
-  bones.Helmet.rotation.z=-bones.Thorax.rotation.z*.65;
-  bones.NearShoulder.rotation.z=-bones.Thorax.rotation.z+recoil*.19;
-  bones.NearElbow.rotation.z=-recoil*.08;
-  bones.FarShoulder.rotation.z=moving?-.61*stride:.09;
+  // Vertical speed selects extension, tuck, then the reach for the ground.
+  const tuck=airborne?1-THREE.MathUtils.smoothstep(Math.abs(vy),.6,7.8):0;
+  const rising=airborne?THREE.MathUtils.smoothstep(vy,-2,5):0;
+  const impact=landingAge<.23?Math.sin(Math.PI*Math.pow(landingAge/.23,.63)):0;
+  aim=mix(aim,trigger||shotAge<.18?1:0,1-Math.exp(-22*dt));
+  // First frame releases the bolt, then the elbow kicks and settles.
+  const kick=shotAge<.16?Math.sin(Math.PI*Math.pow(shotAge/.16,.56)):0;
+  const bob=moving?.025*Math.cos(2*gait):.006*stride;
+  bones.Pelvis.position.y=.78+(airborne?0:bob)-.12*impact;
+  bones.Thorax.rotation.z=(airborne?-.13-.18*tuck:moving?-.12:-.025)-.23*impact+.17*kick;
+  bones.Helmet.rotation.z=-bones.Thorax.rotation.z*.67;
+  const swing=airborne?.58*rising-.32:moving?.45*stride:-.22;
+  bones.NearShoulder.rotation.z=mix(swing,-bones.Thorax.rotation.z,aim)-.43*kick;
+  bones.NearElbow.rotation.z=mix(-.16,0,aim)+.81*kick;
+  bones.FarShoulder.rotation.z=mix(airborne?.98*rising-.58:moving?-.68*stride:.09,.54,aim)-.28*kick;
+  bones.FarElbow.rotation.z=.38*aim+.25*tuck;
   for(const [side,sign] of [["Near",1],["Far",-1]]){
+    const lead=sign===1;
     const lift=Math.max(0,-sign*Math.cos(gait));
-    bones[side+"Hip"].rotation.z=airborne?(sign===1?.71:-.32):moving?.63*sign*stride:.08*sign;
-    bones[side+"Knee"].rotation.z=airborne?(sign===1?-.93:-.68):moving?-.68*lift:-.09;
-    bones[side+"Ankle"].rotation.z=airborne?.19:moving?.23*lift-.21*sign*stride:0;
+    const hip=airborne?(lead?.12+1.03*tuck+.43*rising:-.22+.40*tuck-.43*rising):moving?.63*sign*stride:.08*sign;
+    const knee=airborne?(lead?-.14-1.22*tuck:-.18-.79*rising-.78*tuck):moving?-.68*lift:-.09;
+    bones[side+"Hip"].rotation.z=hip+.64*impact;
+    bones[side+"Knee"].rotation.z=knee-1.16*impact;
+    bones[side+"Ankle"].rotation.z=(airborne?.09-.50*rising+.31*tuck:moving?.23*lift-.21*sign*stride:0)+.52*impact;
+  }
+  burst.visible=shotAge<.065;
+  if(burst.visible){
+    const size=1-shotAge/.065;
+    burst.scale.set(.25*size,.095*size,.095*size);
+    burst.position.x=burst.scale.x;
   }
 }
 const keys=new Set(), shots=[], enemies=[];
@@ -146,6 +176,7 @@ function spawn(type,start,h){
 function reset(){
   clearGroup(shots);clearGroup(enemies);
   x=0;y=0;vy=0;face=1;hp=6;inv=0;fire=0;checkpoint=0;cameraX=0;grounded=true;jump=false;
+  landingAge=1;shotAge=1;aim=0;gait=0;poseDiver(0,false,false);
   for(const start of [7,16,26,37,48])spawn("Ray",start,floorAt(start)[2]+.36);
   spawn("Breakwater",68,0);$("#hp").value=hp;$("#notice").textContent="外港維修線";
   hero.visible=true;hero.position.set(0,0,0);hero.rotation.y=0;
@@ -177,8 +208,8 @@ for(const button of document.querySelectorAll("[data-key]")){
   button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);press(button.dataset.key)};
   button.onlostpointercapture=()=>keys.delete(button.dataset.key);
 }
-function shoot(px,py,dir,friendly){
-  const mesh=shape(round,friendly?0x9bffe2:0xe85036,px,py,.12,friendly?.22:.17,.11,.11);
+function shoot(px,py,dir,friendly,pz=.12){
+  const mesh=shape(round,friendly?0x9bffe2:0xe85036,px,py,pz,friendly?.22:.17,.11,.11);
   shots.push({mesh,v:dir*(friendly?14:4.6),friendly,ttl:friendly?.55:2.9});
 }
 function damage(amount){
@@ -189,10 +220,14 @@ function step(dt){
   const move=Number(keys.has("KeyD")||keys.has("ArrowRight"))-Number(keys.has("KeyA")||keys.has("ArrowLeft"));
   if(move)face=move;
   x=THREE.MathUtils.clamp(x+move*5.4*dt,-4,74);
+  const wasGrounded=grounded;
+  landingAge+=dt;shotAge+=dt;
   if(jump&&grounded){vy=8.1;grounded=false}jump=false;
   const prev=y;vy-=19*dt;y+=vy*dt;grounded=false;
   const ground=floorAt(x);
   if(ground&&vy<=0&&prev>=ground[2]-.055&&y<=ground[2]){y=ground[2];vy=0;grounded=true}
+  if(grounded&&!wasGrounded)landingAge=0;
+  if(!grounded)landingAge=1;
   inv=Math.max(0,inv-dt);
   if(y < -3){
     inv=0;damage(1);x=checkpoint;y=floorAt(x)[2];vy=0;grounded=true;
@@ -200,9 +235,15 @@ function step(dt){
   if(mode!=="play")return;
   if(x>=33&&!checkpoint&&grounded){checkpoint=33;$("#notice").textContent="沉橋檢查點已啟用"}
   fire-=dt;
-  if(keys.has("KeyJ")&&fire<=0){shoot(x+face*.64,y+.92,face,true);fire=.19}
+  const trigger=keys.has("KeyJ");
+  const firing=trigger&&fire<=0;
+  if(firing){fire=.19;shotAge=0;aim=1}
   hero.position.set(x,y,0);hero.rotation.y=face>0?0:Math.PI;hero.visible=inv<=0||Math.floor(inv*12)%2===0;
-  poseDiver(dt,!!move,!grounded,Math.max(0,(fire-.095)/.095));
+  poseDiver(dt,!!move,!grounded,trigger);
+  if(firing){
+    socket.getWorldPosition(origin);
+    shoot(origin.x,origin.y,face,true,origin.z);
+  }
   groundShadow.visible=!!ground;groundShadow.position.set(x,(ground?.[2]||0)+.015,0);
   for(const e of enemies){
     e.age+=dt;const pos=e.mesh.position;
