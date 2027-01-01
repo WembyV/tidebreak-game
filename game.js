@@ -12,9 +12,9 @@ try {
 }
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 scene.background = new THREE.Color(0xeacba6);
-scene.fog = new THREE.FogExp2(0xe1c4a6,.023);
-scene.add(new THREE.HemisphereLight(0xfff3d9,0x79979c,2.4));
-const sun = new THREE.DirectionalLight(0xffe2aa,2.1);
+scene.fog = new THREE.FogExp2(0x443846,.035);
+scene.add(new THREE.HemisphereLight(0xe2daee,0x69505e,1.9));
+const sun = new THREE.DirectionalLight(0xf3d3b9,2.0);
 sun.position.set(-5,9,5); scene.add(sun);
 const materials = new Map();
 function material(color) {
@@ -39,7 +39,7 @@ function suitMaterial(part){
   if(!suitFinishes.has(part.finish)){
     const glass=part.finish==="glass", lit=part.finish==="light";
     const mat=new THREE.MeshPhysicalMaterial({
-      color:glass?0x084457:"#"+part.color,
+      color:({glass:0x263044,shell:0xc0b6a8,rust:0x852e40,brass:0xb38c56,light:0xbbe7ea})[part.finish]||"#"+part.color,
       roughness:glass?.16:part.finish==="rubber"?.84:.36,
       metalness:["steel","brass"].includes(part.finish)?.55:.10,
       clearcoat:glass?1:.25,
@@ -75,47 +75,90 @@ for(const [name,parts] of Object.entries(CAST)){
 }
 function actor(name){const group=castTemplates[name].clone();scene.add(group);return group}
 const platforms=[[-6,10,0],[12,20,.55],[22,30,1],[32,41,0],[43,53,.7],[55,75,0]];
-for(const [a,b,h] of platforms){
-  box(0x35545b,(a+b)/2,h-.40,0,b-a,.76,2.4);
-  box(0xc4a173,(a+b)/2,h-.08,0,b-a,.16,2.55);
-  for(let x=a+.7;x<b;x+=2.25){
-    box(0xe8bb69,x,h-.39,1.21,.46,.14,.08);
-    box(0x354d51,x,h-2,-.74,.24,3.4,.35);
-    if(x+2<b)beam([x,h-2.6,-.7],[x+2,h-.7,-.7],.13,0x526464);
+scene.background=abbeySky();
+const cone=new THREE.ConeGeometry(1,1,8);
+const windowMat=new THREE.MeshBasicMaterial({map:roseGlass(),transparent:true});
+const windowGeo=new THREE.PlaneGeometry(1,1);
+function lancet(x,y,z,r,height,color){
+  for(const sign of [-1,1]){
+    const curve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(x+sign*r,y,z),
+      new THREE.Vector3(x+sign*r,y+height*.59,z),new THREE.Vector3(x,y+height,z));
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve,10,.11,6,false),material(color)));
   }
 }
-// Distant breakwaters, signal cranes, and a working sea beneath the pier.
-box(0x387e83,32,-2.45,-15,180,.2,100);
-const glints=[];
-for(let i=0;i<145;i++){
-  const x=(i*31.73)%145-32,z=(i*19.43)%43-31;
-  glints.push(box(i%4?0x73a29a:0xdac5a1,x,-2.33,z,.35+(i%6)*.31,.018,.055));
+function bellTower(x,z,h){
+  box(0x262435,x,h*.5-2,z,2.2,h,2.3);
+  box(0x504452,x,h-2,z,2.6,.25,2.7);
+  shape(cone,0x25202d,x,h-.15,z,1.75,3.7,1.75);
+  for(const side of [-1,1]){
+    const px=x+side*.67;
+    box(0x63505d,px,h-3.5,z+1.18,.11,2.6,.15);
+    shape(cone,0x57404c,px,h-1.65,z+1.18,.20,1.15,.20);
+  }
+  box(0x84605b,x,h+2,z,.07,.8,.07);
 }
-for(let i=0;i<22;i++){
-  const x=i*7-35, h=2+Math.sin(i*5.8)*1.7;
-  shape(round,0x697f7b,x,-2,-26-(i%3)*3,8,h+2,4);
+for(const [a,b,h] of platforms){
+  box(0x3d3542,(a+b)/2,h-.45,0,b-a,.9,2.4);
+  box(0x96838a,(a+b)/2,h-.07,0,b-a,.14,2.55);
+  for(let x=a+.12;x<b;x+=1.1){
+    const w=Math.min(1.04,b-x);
+    box(0x655865,x+w/2,h-.22,1.22,w,.25,.09);
+  }
+  for(let x=a+.6;x<b;x+=3.1){
+    box(0x332e3b,x,h-2,0,.51,3.6,1.7);
+    box(0x6d5b65,x,h-.56,.03,.77,.23,1.95);
+    if(x+3.1<b)lancet(x+1.55,h-2.55,1.00,1.52,1.73,0x594c59);
+  }
 }
-for(let x=-12;x<89;x+=15){
-  const z=-10-x%3;
-  box(0x526665,x,.2,z,5,4,3);
-  box(0x405960,x,2.32,z,5.4,.35,3.4);
-  for(let i=0;i<4;i++)box(0xd6af72,x-1.7+i*1.1,1.15,z+1.52,.58,.52,.05);
-  beam([x,2.4,z],[x,7,z],.25,0x995f44);
-  beam([x-1.2,7.2,z],[x+4.3,6,z],.22,0x995f44);
-  beam([x,4.2,z],[x+3.4,6.15,z],.17,0x995f44);
-  beam([x+4,6,z],[x+4,3.5,z],.046,0x3f5255);
+// Broken cloister bays leave silhouettes and projectile lanes clear.
+for(let i=0;i<15;i++){
+  const x=-9+i*6.5,z=-7.7-(i%3)*1.1,top=2.25+(i%4)*.42;
+  for(const dx of [-2.5,2.5]){
+    box(0x443b4a,x+dx,top/2-1,z,.45,top+2,.69);
+    box(0x6b5964,x+dx,top-.13,z,.70,.26,.88);
+    shape(cone,0x594958,x+dx,top+.62,z,.39,1.3,.39);
+  }
+  if(i%4!==2)lancet(x,top,z,2.5,2.65,0x6a5561);
+  if(i%3===1){
+    const rose=new THREE.Mesh(windowGeo,windowMat);
+    rose.position.set(x,top+1.08,z+.02);rose.scale.setScalar(1.75);scene.add(rose);
+    beam([x,top+.19,z],[x,-1.5,z],.09,0x65535f);
+  }
 }
-function tower(x,z,scale){
-  const group=new THREE.Group();group.position.set(x,-2.4,z);group.scale.setScalar(scale);scene.add(group);
-  for(let i=0;i<5;i++)shape(barrel,i%2?0xb95840:0xf0d4a4,0,.75+i*1.46,0,1.26-i*.13,1.5,1.26-i*.13,group);
-  shape(barrel,0x344d52,0,7.35,0,1.12,.23,1.12,group);
-  const lamp=shape(barrel,0xffce76,0,7.96,0,.6,1,.6,group);
-  for(let i=0;i<6;i++)box(0x36545a,Math.cos(i*Math.PI/3)*.73,7.96,Math.sin(i*Math.PI/3)*.73,.09,1.16,.09,group);
-  shape(new THREE.ConeGeometry(1.14,.95,12),0xa6533d,0,8.96,0,1,1,1,group);
-  return lamp;
+for(const [x,z,h] of [[-12,-19,7],[1,-21,7.4],[5,-22,9],[20,-27,8],[34,-21,10],[50,-24,7],[63,-19,9],[73,-10,10.5]])bellTower(x,z,h);
+const wickMat=new THREE.MeshBasicMaterial({color:0xffbc76});
+const flames=[];
+for(const [a,b,h] of platforms){
+  for(let x=a+1;x<b-1;x+=4.8){
+    box(0x54414a,x,h+.45,-.99,.12,.9,.12);
+    shape(barrel,0x9a7254,x,h+.93,-.99,.24,.13,.24);
+    for(const dx of [-.11,0,.11]){
+      const rise=dx===0?.13:0;
+      shape(barrel,0xb29478,x+dx,h+1.05+rise,-.99,.038,.25,.038);
+      const flame=new THREE.Mesh(cone,wickMat);
+      flame.position.set(x+dx,h+1.24+rise,-.99);flame.scale.set(.045,.13,.045);scene.add(flame);flames.push(flame);
+    }
+  }
 }
-tower(11,-17,.85);const beacon=tower(72,-5,1.3);
-const hero=actor("Diver"), groundShadow=shape(round,0x53666a,0,.012,0,.43,.016,.26);
+const beacon=shape(round,0xb68e6d,73,6.8,-8.76,.46,.46,.16);
+box(0x322b3a,34,-3.5,-10,112,4,7);
+for(const stone of [0x322b3a,0x262435,0x504452,0x443b4a,0x3d3542,0x96838a,0x655865,0x332e3b,0x6a5561])weatherStone(material(stone));
+// Batch the stationary masonry to keep the colonnade inexpensive on mobile.
+scene.updateMatrixWorld(true);
+const architecture=new Map();
+for(const mesh of [...scene.children]){
+  if(!mesh.isMesh||mesh===beacon||mesh.material===wickMat)continue;
+  const key=mesh.geometry.uuid+mesh.material.uuid;
+  if(!architecture.has(key))architecture.set(key,[]);
+  architecture.get(key).push(mesh);
+}
+for(const group of architecture.values()){
+  if(group.length<2)continue;
+  const first=group[0],batch=new THREE.InstancedMesh(first.geometry,first.material,group.length);
+  group.forEach((mesh,i)=>{batch.setMatrixAt(i,mesh.matrixWorld);scene.remove(mesh)});
+  scene.add(batch);
+}
+const hero=actor("Diver"), groundShadow=shape(round,0x302b36,0,.012,0,.43,.016,.26);
 const bones=Object.fromEntries(Object.keys(DIVER_RIG).map(id=>[id,hero.getObjectByName(id)]));
 const muzzle=hero.getObjectByName("Emitter aperture");
 muzzle.geometry.computeBoundingBox();
@@ -165,7 +208,45 @@ function poseDiver(dt,moving,airborne,trigger=false){
   }
 }
 const keys=new Set(), shots=[], enemies=[];
-let mode="title", x=0,y=0,vy=0,face=1,grounded=true,jump=false,hp=6,inv=0,fire=0,time=0,checkpoint=0,cameraX=0;
+let mode="title", x=0,y=0,vy=0,face=1,grounded=true,hp=6,inv=0,fire=0,time=0,checkpoint=0,cameraX=0;
+let vx=0, jumpBuffer=0, grace=0, shotBuffer=0, autoFire=false;
+let siege=false, deployment=0, lookAhead=1.35;
+const jumpKeys=["Space","KeyW","ArrowUp"];
+const finMetal=new THREE.MeshStandardMaterial({color:0x277c81,metalness:.45,roughness:.34});
+const finEdge=new THREE.MeshBasicMaterial({color:0xffbc5c});
+const fins=[];
+for(const sign of [-1,1]){
+  const hinge=new THREE.Group();
+  hinge.position.set(-.23,.32,sign*.13);
+  bones.Thorax.add(hinge);
+  const outline=new THREE.Shape();
+  outline.moveTo(-.05,0);outline.lineTo(-.18,.09);outline.lineTo(-.33,.61);
+  outline.lineTo(-.13,.54);outline.lineTo(.04,.19);outline.closePath();
+  const fin=new THREE.Mesh(new THREE.ExtrudeGeometry(outline,{depth:.042,bevelEnabled:false}),finMetal);
+  hinge.add(fin);
+  const strip=new THREE.Mesh(cube,finEdge);
+  strip.position.set(-.20,.37,.025);strip.rotation.z=.36;strip.scale.set(.026,.32,.052);hinge.add(strip);
+  fins.push(hinge);
+}
+const armor=hero.getObjectByName("Ceramic cuirass");
+const baseArmor=armor.material;
+function changeForm(active){
+  siege=active;armor.material=active?finMetal:baseArmor;
+  $("#form").textContent=active?"破潮型 · 重砲":"潛航型 · 速射";
+}
+function animateFins(dt){
+  deployment=mix(deployment,Number(siege),1-Math.exp(-18*dt));
+  fins.forEach((hinge,i)=>{
+    hinge.visible=deployment>.01;
+    hinge.scale.setScalar(deployment);
+    hinge.rotation.x=(i?1:-1)*deployment*.70;
+    hinge.rotation.z=(1-deployment)*1.4;
+  });
+}
+function setAutoFire(active){
+  autoFire=active;
+  document.querySelector('[data-key="KeyJ"]').setAttribute("aria-pressed",String(active));
+}
 const floorAt=pos=>platforms.find(([a,b])=>pos>=a-.12 && pos<=b+.12);
 function clearGroup(items){for(const item of items)scene.remove(item.mesh);items.length=0}
 const hits=[];
@@ -174,9 +255,9 @@ const sparkMaterial=new THREE.MeshBasicMaterial({color:0xffdf80});
 const hitMaterial=new THREE.MeshBasicMaterial({color:0xffedd0});
 const projectedHit=new THREE.Vector3();
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
-let hitPause=0;
 
-function confirmHit(enemy,point,dir){
+
+function confirmHit(enemy,point,dir,damage){
   const defeated=enemy.hp===0;
   enemy.impactAge=0;
   enemy.impactDir=dir;
@@ -192,10 +273,10 @@ function confirmHit(enemy,point,dir){
   scene.add(sparks);
   const label=document.createElement("span");
   label.className=defeated?"impact-tag finish":"impact-tag";
-  label.textContent=defeated?"✦ 擊破":"✦ 命中 −1";
+  label.textContent=defeated?"✦ 擊破":"✦ 命中 −"+damage;
   $("main").append(label);
   hits.push({sparks,label,age:0,life:defeated?.70:.44,dir});
-  if(!reducedMotion.matches)hitPause=defeated?.046:.028;
+
 }
 function removeHit(hit){
   scene.remove(hit.sparks);
@@ -228,71 +309,110 @@ function spawn(type,start,h){
   enemies.push({mesh,start,h,boss,impactAge:1,impactDir:0,hp:boss?18:3,clock:1.1,age:0});
 }
 function reset(){
-  hits.forEach(removeHit);hits.length=0;hitPause=0;
+  hits.forEach(removeHit);hits.length=0;
   clearGroup(shots);clearGroup(enemies);
-  x=0;y=0;vy=0;face=1;hp=6;inv=0;fire=0;checkpoint=0;cameraX=0;grounded=true;jump=false;
+  x=0;y=0;vy=0;face=1;hp=6;inv=0;fire=0;checkpoint=0;cameraX=0;grounded=true;
+  vx=0;jumpBuffer=0;grace=0;shotBuffer=0;lookAhead=1.35;
+  changeForm(false);deployment=0;animateFins(0);setAutoFire(false);
   landingAge=1;shotAge=1;aim=0;gait=0;poseDiver(0,false,false);
   for(const start of [7,16,26,37,48])spawn("Ray",start,floorAt(start)[2]+.36);
-  spawn("Breakwater",68,0);$("#hp").value=hp;$("#notice").textContent="外港維修線";
+  spawn("Breakwater",68,0);$("#hp").value=hp;$("#notice").textContent="鹽祈修道院";
   hero.visible=true;hero.position.set(0,0,0);hero.rotation.y=0;
   $("#boss").hidden=true;$("#distance").textContent="000 m";
   beacon.material=material(0xffce76);
 }
 function state(next){
-  mode=next;keys.clear();jump=false;$("main").classList.toggle("play",next==="play");
+  mode=next;keys.clear();jumpBuffer=0;shotBuffer=0;
+  for(const button of document.querySelectorAll("#pad button"))button.classList.remove("active");
+  padPointers.clear();$("main").classList.toggle("play",next==="play");
   $("section").hidden=next==="play";
   if(next==="play")return;
-  const content={pause:["任務暫停","PAUSED","維修線已暫停。","繼續任務　→"],dead:["失去訊號","SIGNAL LOST","潛水服失壓。重新出發，再次抵達外港。","重新挑戰　→"],win:["引航燈亮了","BEACON ONLINE","防波守衛已停止運轉，外港恢復通航。","再玩一次　→"]}[next];
+  const content={pause:["任務暫停","PAUSED","任務已暫停。","繼續任務　→"],dead:["失去訊號","SIGNAL LOST","潛水服失壓。從石橋重新出發。","重新挑戰　→"],win:["長夜將盡","BEACON ONLINE","鎮鐘守衛沉寂了。塔頂的引航燈再次照亮海峽。","再玩一次　→"]}[next];
   if(content){["h1","h2","section p","#action"].forEach((s,i)=>$(s).textContent=content[i]);$("#action").focus();}
 }
 function start(){if(mode!=="pause")reset();state("play")}
 $("#action").onclick=start;
 function press(code){
-  if(mode==="play" && ["Space","KeyW","ArrowUp"].includes(code)&&!keys.has(code))jump=true;
+  if(mode!=="play"||keys.has(code))return;
+  if(jumpKeys.includes(code))jumpBuffer=.14;
+  if(code==="KeyJ")shotBuffer=.12;
+  if(code==="KeyK")changeForm(!siege);
   keys.add(code);
 }
 onkeydown=e=>{
-  if(!["ArrowLeft","ArrowRight","ArrowUp","Space","KeyA","KeyD","KeyJ","KeyW","KeyP","Escape","Enter"].includes(e.code))return;
+  if(!["ArrowLeft","ArrowRight","ArrowUp","Space","KeyA","KeyD","KeyJ","KeyK","KeyW","KeyP","Escape","Enter"].includes(e.code))return;
   e.preventDefault();if(e.repeat)return;
   if(["KeyP","Escape"].includes(e.code)){if(mode==="play")state("pause");else if(mode==="pause")state("play");return}
   if(mode!=="play"){if(e.code==="Enter"||e.code==="Space")start();return}press(e.code);
 };
 onkeyup=e=>keys.delete(e.code);
 onblur=()=>{if(mode==="play")state("pause")};
-for(const button of document.querySelectorAll("[data-key]")){
-  button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);press(button.dataset.key)};
+const padPointers=new Map();
+const pad=$("#pad");
+function trackPad(event){
+  const rect=pad.getBoundingClientRect();
+  const key=event.clientX<rect.left+rect.width/2?"ArrowLeft":"ArrowRight";
+  padPointers.set(event.pointerId,key);
+  for(const btn of pad.children)btn.classList.toggle("active",[...padPointers.values()].includes(btn.dataset.key));
+}
+pad.onpointerdown=event=>{pad.setPointerCapture(event.pointerId);trackPad(event)};
+pad.onpointermove=event=>{if(padPointers.has(event.pointerId))trackPad(event)};
+pad.onlostpointercapture=event=>{
+  padPointers.delete(event.pointerId);
+  for(const btn of pad.children)btn.classList.toggle("active",[...padPointers.values()].includes(btn.dataset.key));
+};
+for(const button of document.querySelectorAll("#touch button:not(#pad button)")){
+  button.onpointerdown=e=>{
+    e.preventDefault();button.setPointerCapture(e.pointerId);
+    if(button.dataset.key==="KeyJ"){setAutoFire(!autoFire);return}
+    press(button.dataset.key);
+  };
   button.onlostpointercapture=()=>keys.delete(button.dataset.key);
 }
 function shoot(px,py,dir,friendly,pz=.12){
-  const mesh=shape(round,friendly?0x9bffe2:0xe85036,px,py,pz,friendly?.22:.17,.11,.11);
-  shots.push({mesh,v:dir*(friendly?14:4.6),friendly,ttl:friendly?.55:2.9});
+  const heavy=friendly&&siege;
+  const mesh=shape(round,heavy?0xffb534:friendly?0x9bffe2:0xe85036,px,py,pz,heavy?.34:friendly?.22:.17,heavy?.17:.11,heavy?.17:.11);
+  shots.push({mesh,v:dir*(friendly?17:4.6),friendly,damage:heavy?3:1,ttl:friendly?.55:2.9});
 }
 function damage(amount){
   if(inv>0)return;hp=Math.max(0,hp-amount);$("#hp").value=hp;inv=1.35;
   if(!hp)state("dead");
 }
 function step(dt){
-  const move=Number(keys.has("KeyD")||keys.has("ArrowRight"))-Number(keys.has("KeyA")||keys.has("ArrowLeft"));
+  let right=keys.has("KeyD")||keys.has("ArrowRight"),left=keys.has("KeyA")||keys.has("ArrowLeft");
+  for(const key of padPointers.values()){if(key==="ArrowRight")right=true;else left=true}
+  const move=Number(right)-Number(left);
   if(move)face=move;
-  x=THREE.MathUtils.clamp(x+move*5.4*dt,-4,74);
+  const target=move*6.55;
+  const acceleration=!move?86:Math.sign(vx)!==move?145:grounded?92:64;
+  vx+=THREE.MathUtils.clamp(target-vx,-acceleration*dt,acceleration*dt);
+  x=THREE.MathUtils.clamp(x+vx*dt,-4,74);
   const wasGrounded=grounded;
   landingAge+=dt;shotAge+=dt;
-  if(jump&&grounded){vy=8.1;grounded=false}jump=false;
-  const prev=y;vy-=19*dt;y+=vy*dt;grounded=false;
+  grace=grounded?.105:Math.max(0,grace-dt);
+  if(jumpBuffer>0&&grace>0){
+    vy=9.4;grounded=false;grace=0;jumpBuffer=0;
+  }
+  jumpBuffer=Math.max(0,jumpBuffer-dt);
+  const held=jumpKeys.some(key=>keys.has(key));
+  const gravity=vy>0?(held?25:58):33;
+  const prev=y;vy=Math.max(-14,vy-gravity*dt);y+=vy*dt;grounded=false;
   const ground=floorAt(x);
   if(ground&&vy<=0&&prev>=ground[2]-.055&&y<=ground[2]){y=ground[2];vy=0;grounded=true}
   if(grounded&&!wasGrounded)landingAge=0;
   if(!grounded)landingAge=1;
   inv=Math.max(0,inv-dt);
   if(y < -3){
-    inv=0;damage(1);x=checkpoint;y=floorAt(x)[2];vy=0;grounded=true;
+    inv=0;damage(1);x=checkpoint;y=floorAt(x)[2];vy=0;vx=0;grace=0;jumpBuffer=0;grounded=true;
   }
   if(mode!=="play")return;
-  if(x>=33&&!checkpoint&&grounded){checkpoint=33;$("#notice").textContent="沉橋檢查點已啟用"}
+  if(x>=33&&!checkpoint&&grounded){checkpoint=33;$("#notice").textContent="迴廊檢查點已啟用"}
   fire-=dt;
-  const trigger=keys.has("KeyJ");
+  animateFins(dt);
+  const trigger=keys.has("KeyJ")||autoFire||shotBuffer>0;
+  shotBuffer=Math.max(0,shotBuffer-dt);
   const firing=trigger&&fire<=0;
-  if(firing){fire=.19;shotAge=0;aim=1}
+  if(firing){shotBuffer=0;fire=siege?.34:.15;shotAge=0;aim=1}
   hero.position.set(x,y,0);hero.rotation.y=face>0?0:Math.PI;hero.visible=inv<=0||Math.floor(inv*12)%2===0;
   poseDiver(dt,!!move,!grounded,trigger);
   if(firing){
@@ -327,7 +447,7 @@ function step(dt){
     const s=shots[i],p=s.mesh.position;p.x+=s.v*dt;s.ttl-=dt;
     if(s.friendly){
       const hit=enemies.find(e=>Math.abs(e.mesh.position.x-p.x)<(e.boss?1:.53)&&p.y>=e.mesh.position.y-.05&&p.y<e.mesh.position.y+(e.boss?2.45:1.05));
-      if(hit){s.ttl=0;hit.hp--;confirmHit(hit,p,Math.sign(s.v));if(hit.hp<=0){
+      if(hit){s.ttl=0;hit.hp=Math.max(0,hit.hp-s.damage);confirmHit(hit,p,Math.sign(s.v),s.damage);if(hit.hp<=0){
         scene.remove(hit.mesh);enemies.splice(enemies.indexOf(hit),1);
         if(hit.boss && mode==="play"){beacon.material=material(0xabffe0);state("win")}
       }}
@@ -343,8 +463,9 @@ let previous=performance.now();
 function frame(now){
   const dt=Math.min(.05,(now-previous)/1000);previous=now;
   if(mode==="play"){
-    const simDt=Math.max(0,dt-hitPause);hitPause=Math.max(0,hitPause-dt);
-    if(simDt){time+=simDt;step(simDt/2);if(mode==="play"&&!hitPause)step(simDt/2)}
+    const ticks=Math.ceil(dt*120);
+    for(let i=0;i<ticks&&mode==="play";i++){const slice=dt/ticks;time+=slice;step(slice)}
+
   }
   if(mode==="title"){
     poseDiver(dt,false,false);
@@ -355,11 +476,12 @@ function frame(now){
     renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();
   }
   const title=mode==="title", distance=title?4.85:Math.max(11.8,9/camera.aspect);
-  const targetX=title?-Math.min(1.70,camera.aspect*.77):x+1.35;
+  lookAhead=mix(lookAhead,face*1.35,1-Math.exp(-dt*5));
+  const targetX=title?-Math.min(1.70,camera.aspect*.77):x+lookAhead;
   cameraX=THREE.MathUtils.lerp(cameraX,targetX,title?1:1-Math.exp(-dt*6));
   camera.position.set(cameraX+1.5,title?1.64:3.45,distance);
   camera.lookAt(cameraX,title?1:.98,0);
-  for(let i=0;i<glints.length;i++)glints[i].scale.z=.04+.035*Math.sin(now*.0012+i);
+  for(let i=0;i<flames.length;i++)flames[i].scale.y=.13+.025*Math.sin(now*.005+i);
   camera.updateMatrixWorld();
   updateHits(mode==="pause"?0:dt,width,height);
   renderer.render(scene,camera);requestAnimationFrame(frame);
