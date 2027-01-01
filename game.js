@@ -34,15 +34,42 @@ function beam(a,b,width,color) {
   const obj=box(color,mid.x,mid.y,mid.z,width,delta.length(),width);
   obj.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
 }
+const suitFinishes = new Map();
+function suitMaterial(part){
+  if(!suitFinishes.has(part.finish)){
+    const glass=part.finish==="glass", lit=part.finish==="light";
+    const mat=new THREE.MeshPhysicalMaterial({
+      color:glass?0x084457:"#"+part.color,
+      roughness:glass?.16:part.finish==="rubber"?.84:.36,
+      metalness:["steel","brass"].includes(part.finish)?.55:.10,
+      clearcoat:glass?1:.25,
+      emissive:lit?0x69ffe5:0x000000, emissiveIntensity:lit?.65:0
+    });
+    suitFinishes.set(part.finish,mat);
+  }
+  return suitFinishes.get(part.finish);
+}
 const castTemplates = {};
 for(const [name,parts] of Object.entries(CAST)){
   const group=new THREE.Group();
+  const joints={};
+  if(name==="Diver"){
+    for(const [id,definition] of Object.entries(DIVER_RIG)){
+      const pivot=new THREE.Group();
+      pivot.name=id;
+      pivot.position.fromArray(definition.pos);
+      if(definition.parent)pivot.position.sub(new THREE.Vector3(...DIVER_RIG[definition.parent].pos));
+      (joints[definition.parent]||group).add(pivot);
+      joints[id]=pivot;
+    }
+  }
   for(const part of parts){
     const geo=new THREE.BufferGeometry();
     geo.setAttribute("position",new THREE.Float32BufferAttribute(part.vertices,3));
+    if(part.indices)geo.setIndex(part.indices);
     geo.computeVertexNormals();
-    const mesh=new THREE.Mesh(geo,material("#"+part.color));
-    mesh.position.set(...part.pos);mesh.name=part.name;group.add(mesh);
+    const mesh=new THREE.Mesh(geo,part.finish?suitMaterial(part):material("#"+part.color));
+    mesh.position.set(...part.pos);mesh.name=part.name;(joints[part.joint]||group).add(mesh);
   }
   castTemplates[name]=group;
 }
@@ -89,6 +116,24 @@ function tower(x,z,scale){
 }
 tower(11,-17,.85);const beacon=tower(72,-5,1.3);
 const hero=actor("Diver"), groundShadow=shape(round,0x53666a,0,.012,0,.43,.016,.26);
+const bones=Object.fromEntries(Object.keys(DIVER_RIG).map(id=>[id,hero.getObjectByName(id)]));
+let gait=0;
+function poseDiver(dt,moving,airborne,recoil=0){
+  gait+=dt*(moving?11:2.3);
+  const stride=Math.sin(gait);
+  bones.Pelvis.position.y=.78+(moving?.025*Math.cos(2*gait):.006*stride);
+  bones.Thorax.rotation.z=moving?-.12:-.025+.014*stride;
+  bones.Helmet.rotation.z=-bones.Thorax.rotation.z*.65;
+  bones.NearShoulder.rotation.z=-bones.Thorax.rotation.z+recoil*.19;
+  bones.NearElbow.rotation.z=-recoil*.08;
+  bones.FarShoulder.rotation.z=moving?-.61*stride:.09;
+  for(const [side,sign] of [["Near",1],["Far",-1]]){
+    const lift=Math.max(0,-sign*Math.cos(gait));
+    bones[side+"Hip"].rotation.z=airborne?(sign===1?.71:-.32):moving?.63*sign*stride:.08*sign;
+    bones[side+"Knee"].rotation.z=airborne?(sign===1?-.93:-.68):moving?-.68*lift:-.09;
+    bones[side+"Ankle"].rotation.z=airborne?.19:moving?.23*lift-.21*sign*stride:0;
+  }
+}
 const keys=new Set(), shots=[], enemies=[];
 let mode="title", x=0,y=0,vy=0,face=1,grounded=true,jump=false,hp=6,inv=0,fire=0,time=0,checkpoint=0,cameraX=0;
 const floorAt=pos=>platforms.find(([a,b])=>pos>=a-.12 && pos<=b+.12);
@@ -157,9 +202,7 @@ function step(dt){
   fire-=dt;
   if(keys.has("KeyJ")&&fire<=0){shoot(x+face*.64,y+.92,face,true);fire=.19}
   hero.position.set(x,y,0);hero.rotation.y=face>0?0:Math.PI;hero.visible=inv<=0||Math.floor(inv*12)%2===0;
-  for(const leg of hero.children.filter(p=>/^(Boot|Leg)/.test(p.name))){
-    leg.rotation.z=grounded&&move?Math.sin(time*14+Math.sign(leg.position.z)*1.57)*.3:0;
-  }
+  poseDiver(dt,!!move,!grounded,Math.max(0,(fire-.095)/.095));
   groundShadow.visible=!!ground;groundShadow.position.set(x,(ground?.[2]||0)+.015,0);
   for(const e of enemies){
     e.age+=dt;const pos=e.mesh.position;
@@ -195,17 +238,17 @@ function frame(now){
   const dt=Math.min(.05,(now-previous)/1000);previous=now;
   if(mode==="play"){time+=dt;step(dt/2);if(mode==="play")step(dt/2)}
   if(mode==="title"){
-    hero.position.y=.025*Math.sin(now*.002);
-    hero.rotation.y=-.25;
+    poseDiver(dt,false,false);
+    hero.rotation.y=-.63;
   }
   const width=innerWidth,height=$("main").clientHeight;
   if(renderer.domElement.clientWidth!==renderer.domElement.width/renderer.getPixelRatio()||camera.aspect!==width/height){
     renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();
   }
-  const title=mode==="title", distance=title?8.8:Math.max(11.8,9/camera.aspect);
-  const targetX=title?-Math.min(2.8,camera.aspect*1.35):x+1.35;
+  const title=mode==="title", distance=title?4.85:Math.max(11.8,9/camera.aspect);
+  const targetX=title?-Math.min(1.70,camera.aspect*.77):x+1.35;
   cameraX=THREE.MathUtils.lerp(cameraX,targetX,title?1:1-Math.exp(-dt*6));
-  camera.position.set(cameraX+1.5,title?2.5:3.45,distance);
+  camera.position.set(cameraX+1.5,title?1.64:3.45,distance);
   camera.lookAt(cameraX,title?1:.98,0);
   for(let i=0;i<glints.length;i++)glints[i].scale.z=.04+.035*Math.sin(now*.0012+i);
   renderer.render(scene,camera);requestAnimationFrame(frame);
