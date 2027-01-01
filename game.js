@@ -168,12 +168,67 @@ const keys=new Set(), shots=[], enemies=[];
 let mode="title", x=0,y=0,vy=0,face=1,grounded=true,jump=false,hp=6,inv=0,fire=0,time=0,checkpoint=0,cameraX=0;
 const floorAt=pos=>platforms.find(([a,b])=>pos>=a-.12 && pos<=b+.12);
 function clearGroup(items){for(const item of items)scene.remove(item.mesh);items.length=0}
+const hits=[];
+const impactGeometry=new THREE.OctahedronGeometry(1);
+const sparkMaterial=new THREE.MeshBasicMaterial({color:0xffdf80});
+const hitMaterial=new THREE.MeshBasicMaterial({color:0xffedd0});
+const projectedHit=new THREE.Vector3();
+const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
+let hitPause=0;
+
+function confirmHit(enemy,point,dir){
+  const defeated=enemy.hp===0;
+  enemy.impactAge=0;
+  enemy.impactDir=dir;
+  enemy.mesh.traverse(part=>{if(part.isMesh)part.material=hitMaterial});
+  const sparks=new THREE.Group();
+  sparks.position.set(point.x,point.y,enemy.boss?.82:.49);
+  const count=defeated?10:6;
+  for(let i=0;i<count;i++){
+    const shard=new THREE.Mesh(impactGeometry,sparkMaterial);
+    shard.rotation.z=i*2*Math.PI/count+.35;
+    sparks.add(shard);
+  }
+  scene.add(sparks);
+  const label=document.createElement("span");
+  label.className=defeated?"impact-tag finish":"impact-tag";
+  label.textContent=defeated?"✦ 擊破":"✦ 命中 −1";
+  $("main").append(label);
+  hits.push({sparks,label,age:0,life:defeated?.70:.44,dir});
+  if(!reducedMotion.matches)hitPause=defeated?.046:.028;
+}
+function removeHit(hit){
+  scene.remove(hit.sparks);
+  hit.label.remove();
+}
+function updateHits(dt,width,height){
+  for(let i=hits.length-1;i>=0;i--){
+    const h=hits[i];h.age+=dt;
+    if(h.age>=h.life){removeHit(h);hits.splice(i,1);continue}
+    const phase=h.age/h.life;
+    const radius=reducedMotion.matches?.16:.08+Math.min(phase*1.9,1)*.43;
+    h.sparks.visible=phase<.58;
+    for(const shard of h.sparks.children){
+      const angle=shard.rotation.z;
+      shard.position.set(Math.cos(angle)*radius,Math.sin(angle)*radius,.05);
+      shard.scale.set(.12*(1-phase),.026*(1-phase),.025);
+    }
+    projectedHit.copy(h.sparks.position);
+    projectedHit.y+=.43+(reducedMotion.matches?0:.86*phase);
+    projectedHit.x+=h.dir*.18;
+    projectedHit.project(camera);
+    h.label.style.transform="translate("+((projectedHit.x+1)*width/2)+"px,"+((1-projectedHit.y)*height/2)+"px) translate(-50%,-100%)";
+    h.label.style.opacity=Math.min(1,(1-phase)*4);
+  }
+}
 function spawn(type,start,h){
   const boss=type==="Breakwater";
   const mesh=actor(type);mesh.position.set(start,h,0);
-  enemies.push({mesh,start,h,boss,hp:boss?18:3,clock:1.1,age:0});
+  mesh.traverse(part=>{if(part.isMesh)part.userData.restMaterial=part.material});
+  enemies.push({mesh,start,h,boss,impactAge:1,impactDir:0,hp:boss?18:3,clock:1.1,age:0});
 }
 function reset(){
+  hits.forEach(removeHit);hits.length=0;hitPause=0;
   clearGroup(shots);clearGroup(enemies);
   x=0;y=0;vy=0;face=1;hp=6;inv=0;fire=0;checkpoint=0;cameraX=0;grounded=true;jump=false;
   landingAge=1;shotAge=1;aim=0;gait=0;poseDiver(0,false,false);
@@ -250,6 +305,16 @@ function step(dt){
     pos.x=e.start+Math.sin(e.age*(e.boss?.7:1.2))*(e.boss?2:1.4);
     pos.y=e.h+(e.boss?0:Math.sin(e.age*2.4)*.20);
     const dir=x<pos.x?-1:1;e.mesh.rotation.y=dir<0?Math.PI:0;
+    if(e.impactAge<.23){
+      const before=e.impactAge;e.impactAge+=dt;
+      const recoil=Math.sin(Math.PI*Math.min(1,e.impactAge/.23));
+      if(!reducedMotion.matches){
+        pos.x+=e.impactDir*recoil*(e.boss?.12:.29);
+        e.mesh.rotation.z=-e.impactDir*dir*recoil*(e.boss?.07:.24);
+      }
+      if(before<.07&&e.impactAge>=.07)
+        e.mesh.traverse(part=>{if(part.isMesh)part.material=part.userData.restMaterial});
+    }
     if(Math.abs(x-pos.x)<(e.boss?12:7.8)){
       e.clock-=dt;if(e.clock<=0){
         shoot(pos.x+dir*(e.boss?1.35:.55),pos.y+(e.boss?.91:.60),dir,false);
@@ -262,7 +327,7 @@ function step(dt){
     const s=shots[i],p=s.mesh.position;p.x+=s.v*dt;s.ttl-=dt;
     if(s.friendly){
       const hit=enemies.find(e=>Math.abs(e.mesh.position.x-p.x)<(e.boss?1:.53)&&p.y>=e.mesh.position.y-.05&&p.y<e.mesh.position.y+(e.boss?2.45:1.05));
-      if(hit){s.ttl=0;if(--hit.hp<=0){
+      if(hit){s.ttl=0;hit.hp--;confirmHit(hit,p,Math.sign(s.v));if(hit.hp<=0){
         scene.remove(hit.mesh);enemies.splice(enemies.indexOf(hit),1);
         if(hit.boss && mode==="play"){beacon.material=material(0xabffe0);state("win")}
       }}
@@ -277,7 +342,10 @@ reset();
 let previous=performance.now();
 function frame(now){
   const dt=Math.min(.05,(now-previous)/1000);previous=now;
-  if(mode==="play"){time+=dt;step(dt/2);if(mode==="play")step(dt/2)}
+  if(mode==="play"){
+    const simDt=Math.max(0,dt-hitPause);hitPause=Math.max(0,hitPause-dt);
+    if(simDt){time+=simDt;step(simDt/2);if(mode==="play"&&!hitPause)step(simDt/2)}
+  }
   if(mode==="title"){
     poseDiver(dt,false,false);
     hero.rotation.y=-.63;
@@ -292,6 +360,8 @@ function frame(now){
   camera.position.set(cameraX+1.5,title?1.64:3.45,distance);
   camera.lookAt(cameraX,title?1:.98,0);
   for(let i=0;i<glints.length;i++)glints[i].scale.z=.04+.035*Math.sin(now*.0012+i);
+  camera.updateMatrixWorld();
+  updateHits(mode==="pause"?0:dt,width,height);
   renderer.render(scene,camera);requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
